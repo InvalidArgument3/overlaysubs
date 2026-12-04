@@ -13,6 +13,8 @@ use std::sync::Arc;
 mod app_win;
 #[cfg(target_os = "macos")]
 mod sck;
+#[cfg(target_os = "linux")]
+mod pulse;
 
 /// No app is chosen, or the chosen app is not running.
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
@@ -51,7 +53,17 @@ pub fn devices() -> Devices {
     Devices {
         // macOS captures all system audio at once through ScreenCaptureKit, so there is no
         // output device to choose; the UI hides the device selector for that source.
-        outputs: if cfg!(target_os = "macos") { Vec::new() } else { names(h.output_devices().ok().map(|d| Box::new(d) as _)) },
+        // On Linux the "outputs" are PulseAudio/PipeWire monitor sources (see [`pulse`]).
+        outputs: if cfg!(target_os = "macos") {
+            Vec::new()
+        } else if cfg!(target_os = "linux") {
+            #[cfg(target_os = "linux")]
+            { pulse::monitors() }
+            #[cfg(not(target_os = "linux"))]
+            { Vec::new() }
+        } else {
+            names(h.output_devices().ok().map(|d| Box::new(d) as _))
+        },
         inputs: names(h.input_devices().ok().map(|d| Box::new(d) as _)),
     }
 }
@@ -80,6 +92,10 @@ pub fn start(src: &Source, tx: Sender<Vec<f32>>) -> Result<Capture, String> {
         Source::System { .. } => return sck::start(None, tx).map(|stop| Capture { stop }),
         Source::App { device } => return sck::start(Some(device.clone().ok_or(ERR_APP_NOT_RUNNING)?), tx).map(|stop| Capture { stop }),
         Source::Mic { .. } => {}
+    }
+    #[cfg(target_os = "linux")]
+    if let Source::System { device } = src {
+        return pulse::start(device.as_deref(), tx).map(|stop| Capture { stop });
     }
     #[cfg(windows)]
     if let Source::App { device } = src {

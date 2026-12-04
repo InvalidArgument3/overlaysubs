@@ -148,6 +148,8 @@ jobs:
             features: vulkan
           - os: macos-15
             features: metal
+          - os: ubuntu-22.04
+            features: vulkan
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     env:
@@ -219,7 +221,7 @@ jobs:
 
       # --- Windows: Vulkan SDK (same pin as the previous ci.yml bundle job) ---
       - name: Install Vulkan SDK
-        if: matrix.features == 'vulkan'
+        if: matrix.features == 'vulkan' && runner.os == 'Windows'
         shell: pwsh
         run: |
           $v = "1.4.313.2"
@@ -262,6 +264,7 @@ jobs:
       # The installers bundle the two speaker models (speaker colors): fetched at their models.json pins into
       # src-tauri/speaker-models/ (bundle.resources); a size or SHA-256 mismatch fails the build.
       - name: Stage the bundled speaker models
+        if: runner.os != 'Linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -376,6 +379,58 @@ jobs:
           path: dist/
           if-no-files-found: error
           # PR builds are disposable test installers, so they expire sooner than a dry run's.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
+
+      # --- Linux: portable tarball (binary + llama.cpp shared libs, rpath $ORIGIN). No diarize build. ---
+      - name: Install Linux build dependencies and the Vulkan SDK
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev libssl-dev libvulkan-dev cmake clang libclang-dev pkg-config patchelf xz-utils
+          v=1.4.313.2
+          curl -fL -o vk.tar.xz "https://sdk.lunarg.com/sdk/download/$v/linux/vulkansdk-linux-x86_64-$v.tar.xz"
+          mkdir -p "$HOME/vulkan" && tar -xJf vk.tar.xz -C "$HOME/vulkan"
+          sdk="$HOME/vulkan/$v/x86_64"
+          test -x "$sdk/bin/glslc"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Build Linux binary
+        if: runner.os == 'Linux'
+        run: npx --yes @tauri-apps/cli@2.12.4 build --no-bundle --features "${{ matrix.features }}"
+        working-directory: src-tauri
+
+      - name: Stage the Linux tarball under the stable asset name
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          d=dist/overlaysubs-linux-x64
+          mkdir -p "$d"
+          cp target/release/overlaysubs "$d/"
+          # Real files under every linked name (the build has symlinks like libllama.so -> libllama.so.0).
+          for lib in $(find target/release/build/llama-cpp-sys-2-*/out -name '*.so*' -print); do cp -L "$lib" "$d/"; done
+          ls "$d" | grep -q '^libllama' || { echo "::error::libllama was not staged"; exit 1; }
+          cp THIRD_PARTY_NOTICES.md "$d/" || true
+          cat > "$d/README-linux.txt" <<'TXT'
+          OverlaySubs (Linux): run ./overlaysubs
+          Needs: PulseAudio or PipeWire (pipewire-pulse) with parec/pactl (package pulseaudio-utils), a Vulkan driver (libvulkan1), WebKitGTK 4.1, GTK3, appindicator.
+          System audio = the monitor of an output device. Pick the device on the Home page.
+          TXT
+          if ldd "$d/overlaysubs" | grep "not found"; then echo "::error::unresolved shared libraries"; exit 1; fi
+          tar -C dist -czf dist/overlaysubs-linux-x64.tar.gz overlaysubs-linux-x64
+          rm -rf "$d"
+          bytes=$(stat -c %s dist/overlaysubs-linux-x64.tar.gz)
+          [ "$bytes" -gt $((5 * 1024 * 1024)) ] || { echo "::error::tarball implausibly small ($bytes)"; exit 1; }
+          ls -l dist
+
+      - name: Upload Linux dist artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: overlaysubs-linux-dist
+          path: dist/
+          if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
 
       # The ScreenCaptureKit bindings statically link a Swift bridge (via apple-metal) whose
@@ -763,6 +818,11 @@ jobs:
           name: overlaysubs-macos-dist
           path: dist/macos
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: overlaysubs-linux-dist
+          path: dist/linux
+
       - name: Collect the stable-named assets
         run: |
           set -euo pipefail
@@ -770,8 +830,9 @@ jobs:
           for name in \
             overlaysubs-windows-x64-setup.exe \
             overlaysubs-windows-x64.msi \
-            overlaysubs-macos-arm64.dmg; do
-            src=$(find dist/windows dist/macos -type f -name "$name" -print -quit)
+            overlaysubs-macos-arm64.dmg \
+            overlaysubs-linux-x64.tar.gz; do
+            src=$(find dist/windows dist/macos dist/linux -type f -name "$name" -print -quit)
             if [ -z "$src" ]; then
               echo "::error::$name is missing from the downloaded build artifacts"
               exit 1
@@ -801,10 +862,12 @@ jobs:
           check_size overlaysubs-windows-x64-setup.exe $((5 * 1024 * 1024))
           check_size overlaysubs-windows-x64.msi $((5 * 1024 * 1024))
           check_size overlaysubs-macos-arm64.dmg $((10 * 1024 * 1024))
+          check_size overlaysubs-linux-x64.tar.gz $((5 * 1024 * 1024))
           sha256sum \
             overlaysubs-windows-x64-setup.exe \
             overlaysubs-windows-x64.msi \
-            overlaysubs-macos-arm64.dmg > SHA256SUMS.txt
+            overlaysubs-macos-arm64.dmg \
+            overlaysubs-linux-x64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Generate release notes
@@ -823,6 +886,7 @@ jobs:
           size_exe=$(human_size "$(stat -c %s dist/release/overlaysubs-windows-x64-setup.exe)")
           size_msi=$(human_size "$(stat -c %s dist/release/overlaysubs-windows-x64.msi)")
           size_dmg=$(human_size "$(stat -c %s dist/release/overlaysubs-macos-arm64.dmg)")
+          size_tgz=$(human_size "$(stat -c %s dist/release/overlaysubs-linux-x64.tar.gz)")
 
           # Quoted heredoc: no shell expansion, so backticks, $ and quotes stay literal.
           # @@MARKERS@@ are substituted afterwards with sed.
@@ -835,10 +899,11 @@ jobs:
 
           | File | Platform | Type | Size |
           |---|---|---|---|
-          | [overlaysubs-windows-x64-setup.exe](https://github.com/sp-yduck/overlaysubs/releases/latest/download/overlaysubs-windows-x64-setup.exe) | Windows 10/11 (64-bit) | Installer (recommended) | @@SIZE_EXE@@ |
-          | [overlaysubs-windows-x64.msi](https://github.com/sp-yduck/overlaysubs/releases/latest/download/overlaysubs-windows-x64.msi) | Windows 10/11 (64-bit) | MSI (for managed deployment) | @@SIZE_MSI@@ |
-          | [overlaysubs-macos-arm64.dmg](https://github.com/sp-yduck/overlaysubs/releases/latest/download/overlaysubs-macos-arm64.dmg) | macOS 13 or later (Apple Silicon) | Disk image | @@SIZE_DMG@@ |
-          | [SHA256SUMS.txt](https://github.com/sp-yduck/overlaysubs/releases/latest/download/SHA256SUMS.txt) | All | SHA-256 checksums | - |
+          | [overlaysubs-windows-x64-setup.exe](https://github.com/InvalidArgument3/overlaysubs/releases/latest/download/overlaysubs-windows-x64-setup.exe) | Windows 10/11 (64-bit) | Installer (recommended) | @@SIZE_EXE@@ |
+          | [overlaysubs-windows-x64.msi](https://github.com/InvalidArgument3/overlaysubs/releases/latest/download/overlaysubs-windows-x64.msi) | Windows 10/11 (64-bit) | MSI (for managed deployment) | @@SIZE_MSI@@ |
+          | [overlaysubs-macos-arm64.dmg](https://github.com/InvalidArgument3/overlaysubs/releases/latest/download/overlaysubs-macos-arm64.dmg) | macOS 13 or later (Apple Silicon) | Disk image | @@SIZE_DMG@@ |
+          | [overlaysubs-linux-x64.tar.gz](https://github.com/InvalidArgument3/overlaysubs/releases/latest/download/overlaysubs-linux-x64.tar.gz) | Linux x86_64 (PulseAudio/PipeWire, Vulkan) | Tarball: extract and run `./overlaysubs` | @@SIZE_TGZ@@ |
+          | [SHA256SUMS.txt](https://github.com/InvalidArgument3/overlaysubs/releases/latest/download/SHA256SUMS.txt) | All | SHA-256 checksums | - |
 
           - Windows x64 only; Windows 10 and 11 are supported.
           - macOS on Apple Silicon (M1 or later) only; macOS 13 or later is required. There is no Intel Mac build.
@@ -893,11 +958,11 @@ jobs:
 
           - [Official site (install, usage, FAQ)](https://sp-yduck.github.io/overlaysubs/)
           - [Japanese site (install, usage, FAQ)](https://sp-yduck.github.io/overlaysubs/ja/)
-          - [README (English: how it works and how to build)](https://github.com/sp-yduck/overlaysubs#readme)
-          - [README (Japanese)](https://github.com/sp-yduck/overlaysubs/blob/main/README.ja.md)
-          - [OverlaySubs Terms of Use (English)](https://github.com/sp-yduck/overlaysubs/blob/main/licenses/overlaysubs-terms.en.txt) / [Japanese](https://github.com/sp-yduck/overlaysubs/blob/main/licenses/overlaysubs-terms.ja.txt)
+          - [README (English: how it works and how to build)](https://github.com/InvalidArgument3/overlaysubs#readme)
+          - [README (Japanese)](https://github.com/InvalidArgument3/overlaysubs/blob/main/README.ja.md)
+          - [OverlaySubs Terms of Use (English)](https://github.com/InvalidArgument3/overlaysubs/blob/main/licenses/overlaysubs-terms.en.txt) / [Japanese](https://github.com/InvalidArgument3/overlaysubs/blob/main/licenses/overlaysubs-terms.ja.txt)
           - [PLaMo Community License (revised November 9, 2026)](https://plamo.preferredai.jp/info/plamo-community-license-en)
-          - [All releases](https://github.com/sp-yduck/overlaysubs/releases)
+          - [All releases](https://github.com/InvalidArgument3/overlaysubs/releases)
 
           The app code is MIT licensed. Translation uses Preferred Networks' PLaMo 3 Translate (**Built with PLaMo**).
           BODY
@@ -923,6 +988,7 @@ jobs:
               -e "s|@@SIZE_EXE@@|${size_exe}|g" \
               -e "s|@@SIZE_MSI@@|${size_msi}|g" \
               -e "s|@@SIZE_DMG@@|${size_dmg}|g" \
+              -e "s|@@SIZE_TGZ@@|${size_tgz}|g" \
               -e '/@@CHANGES@@/r dist/changes.md' \
               -e '/@@CHANGES@@/d' \
               dist/release-body.md.tmpl > dist/release-body.md
@@ -941,6 +1007,7 @@ jobs:
             dist/release/overlaysubs-windows-x64-setup.exe
             dist/release/overlaysubs-windows-x64.msi
             dist/release/overlaysubs-macos-arm64.dmg
+            dist/release/overlaysubs-linux-x64.tar.gz
             dist/release/SHA256SUMS.txt
           )
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -979,6 +1046,7 @@ jobs:
             overlaysubs-windows-x64-setup.exe \
             overlaysubs-windows-x64.msi \
             overlaysubs-macos-arm64.dmg \
+            overlaysubs-linux-x64.tar.gz \
             SHA256SUMS.txt; do
             echo "$json" | jq -e --arg name "$asset" 'any(.assets[]; .name == $name and .size > 0)' > /dev/null \
               || { echo "::error::asset $asset is missing or empty in release $TAG"; exit 1; }

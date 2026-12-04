@@ -3,6 +3,8 @@ fn main() {
     // On ELF, keep the static copy private so libllama binds to its own ggml.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-arg=-Wl,--exclude-libs,ALL");
+        // The release tarball keeps llama.cpp's shared libs next to the binary.
+        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
