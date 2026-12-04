@@ -136,9 +136,17 @@ function btn(act, label, { cls = "", disabled = false, id = "" } = {}) {
 const card = (title, body, extra = "") => `<div class="card" ${extra}>${title ? `<h3>${esc(title)}</h3>` : ""}${body}</div>`;
 
 // --- setup state ---
+/** With Translate off the translation model is not needed: its controls are greyed out and inert. */
+const translating = () => snap.settings.session.translate !== false;
+const dim = (html) => `<div class="dim" inert>${html}</div>`;
+const ifTranslating = (html) => (translating() ? html : dim(html));
+
+/** Model ids the app needs on disk: the translator only while Translate is on. */
+const neededModels = (sel) => [sel.vad, sel.asr, ...(translating() ? [sel.translator] : [])];
+
 function setupState() {
   const sel = snap.settings.selection;
-  const missing = sel ? [sel.vad, sel.asr, sel.translator].filter((id) => !snap.downloaded.includes(id)) : [];
+  const missing = sel ? neededModels(sel).filter((id) => !snap.downloaded.includes(id)) : [];
   return { sel, missing, ready: !!sel && missing.length === 0 };
 }
 
@@ -187,10 +195,11 @@ function modelRow(kind, key) {
     : p
       ? progressView(p)
       : `<span class="muted">${t("missing")} · ${gb(cur.size)}</span>`;
-  return `<div class="mrow">
+  const row = `<div class="mrow">
     ${select(t(kind), `selection.${key}`, opts(list.map((m) => [m.id, `${m.label} · ${gb(m.size)}${snap.downloaded.includes(m.id) ? " ✓" : ""}`]), s[key]))}
     ${deviceRow(kind, key)}
     <div class="mstatus" data-mstatus="${esc(cur.id)}">${status}</div></div>`;
+  return kind === "translator" && !translating() ? dim(row) : row;
 }
 
 function modelsPage() {
@@ -241,15 +250,15 @@ function homePage() {
       ${snap.running ? `<p class="muted small">${t("input_restart_note")}</p>` : ""}`)}
     ${card(t("languages"), `${field(t("translate_on"), "session.translate", "check")}
       ${select(t("src_lang"), "session.source_lang", langOpts(s.session.source_lang, [["", t("auto")]]), "nullable")}
-      ${select(t("tgt_lang"), "session.target_lang", langOpts(s.session.target_lang, [], TARGET_LANGS))}
-      ${select(t("alt_lang"), "session.alt_target_lang", langOpts(s.session.alt_target_lang, [], TARGET_LANGS))}`)}
+      ${ifTranslating(`${select(t("tgt_lang"), "session.target_lang", langOpts(s.session.target_lang, [], TARGET_LANGS))}
+      ${select(t("alt_lang"), "session.alt_target_lang", langOpts(s.session.alt_target_lang, [], TARGET_LANGS))}`)}`)}
   </div>
   <details class="card"><summary>${t("tuning")}</summary>
-    ${select(t("form"), "session.form", opts([["", t("form_default")], ["plain", t("plain")], ["polite", t("polite")]], s.session.form), "nullable")}
-    ${field(t("context"), "session.use_context", "check")}
+    ${ifTranslating(`${select(t("form"), "session.form", opts([["", t("form_default")], ["plain", t("plain")], ["polite", t("polite")]], s.session.form), "nullable")}
+    ${field(t("context"), "session.use_context", "check")}`)}
     ${diarizeField()}
-    ${field(t("topic"), "session.topic", "text", `placeholder="${esc(t("topic_ph"))}"`)}
-    <label class="f top"><span>${t("glossary")}</span><textarea data-k="session.glossary" data-t="glossary" placeholder="source=target">${esc(glossary)}</textarea></label>
+    ${ifTranslating(`${field(t("topic"), "session.topic", "text", `placeholder="${esc(t("topic_ph"))}"`)}
+    <label class="f top"><span>${t("glossary")}</span><textarea data-k="session.glossary" data-t="glossary" placeholder="source=target">${esc(glossary)}</textarea></label>`)}
   </details>
   ${card(t("recent"), `<div class="hist" data-hist="6"></div>`)}`;
 }
@@ -518,7 +527,7 @@ async function act(name, id, el) {
   }
   if (name === "download") {
     const s = snap.settings.selection;
-    await invoke("download", { ids: [s.vad, s.asr, s.translator].filter((id) => !snap.downloaded.includes(id)) });
+    await invoke("download", { ids: neededModels(s).filter((id) => !snap.downloaded.includes(id)) });
     progress = {};
     toast(t("download_done"));
   }

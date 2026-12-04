@@ -135,3 +135,4 @@ pre.license { max-height: 240px; overflow: auto; white-space: pre-wrap; backgrou
   .f { grid-template-columns: 1fr; gap: 2px; }
   .mstatus { margin-left: 0; }
 }
+.dim { opacity: .45; }

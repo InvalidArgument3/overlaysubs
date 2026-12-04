@@ -112,12 +112,23 @@ struct EngineConfig {
     ids: Selection,
     asr_gpu: bool,
     gpu_layers: u32,
+    /// Off: the translation model is neither required on disk nor loaded.
+    translate: bool,
 }
 
 struct Engines {
     cfg: EngineConfig,
     asr: engine::Whisper,
-    mt: engine::Plamo,
+    mt: Option<engine::Plamo>,
+}
+
+/// Stands in for the translator when it was not loaded (Translate was off at start).
+struct NoMt;
+
+impl Translator for NoMt {
+    fn translate(&mut self, _: &overlaysubs_core::pfml::TranslateRequest, _: &mut dyn FnMut(&str)) -> Result<String, String> {
+        Err("the translation model is not loaded; stop and start again after turning Translate on".into())
+    }
 }
 
 struct Running {
@@ -411,6 +422,7 @@ fn ensure_engines(app: &AppHandle, st: &App) -> Result<(), String> {
         asr_gpu: s.asr_device.uses_gpu(gpu),
         // llama.cpp takes a layer count rather than a flag: all layers on the GPU, or none.
         gpu_layers: if s.translator_device.uses_gpu(gpu) { 999 } else { 0 },
+        translate: s.session.translate,
     };
     let mut eng = st.engines.lock().unwrap();
     // Compare the requested config: after a CPU fallback the loaded engines are on the CPU but a
@@ -431,15 +443,16 @@ fn ensure_engines(app: &AppHandle, st: &App) -> Result<(), String> {
 /// would otherwise leave the app unable to start translating at all. Both are retried rather than
 /// the one that failed: the first engine may already hold a GPU context on the backend that just
 /// failed, and a half-GPU/half-CPU pair is harder to reason about than the documented CPU setup.
-fn load_engines(app: &AppHandle, s: &Settings, cfg: &EngineConfig) -> Result<(engine::Whisper, engine::Plamo), String> {
+fn load_engines(app: &AppHandle, s: &Settings, cfg: &EngineConfig) -> Result<(engine::Whisper, Option<engine::Plamo>), String> {
     let reg = registry(app)?;
     let dir = models_dir(app, s);
     let path = |id: &str| reg.get(id).filter(|m| download::present(&dir.join(&m.file), m.size)).map(|m| dir.join(&m.file)).ok_or(format!("model {id} not downloaded"));
-    let (asr, vad, mt) = (path(&cfg.ids.asr)?, path(&cfg.ids.vad)?, path(&cfg.ids.translator)?);
+    let (asr, vad) = (path(&cfg.ids.asr)?, path(&cfg.ids.vad)?);
+    let mt = if cfg.translate { Some(path(&cfg.ids.translator)?) } else { None };
     let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
     let load = |asr_gpu: bool, gpu_layers: u32| {
         let asr = engine::Whisper::load(&asr, &vad, asr_gpu, threads)?;
-        let mt = engine::Plamo::load(&mt, gpu_layers, threads)?;
+        let mt = mt.as_ref().map(|m| engine::Plamo::load(m, gpu_layers, threads)).transpose()?;
         Ok::<_, String>((asr, mt))
     };
     match load(cfg.asr_gpu, cfg.gpu_layers) {
@@ -480,7 +493,9 @@ async fn benchmark(app: AppHandle) -> Result<Bench, String> {
             target_lang: "ja",
             ..Default::default()
         };
-        e.mt.translate(&req, &mut |_| {})?;
+        if let Some(mt) = e.mt.as_mut() {
+            mt.translate(&req, &mut |_| {})?;
+        }
         let took = t0.elapsed().as_secs_f32();
         let downgraded_to = match (tier::too_slow(took, secs), cur.lower()) {
             (true, Some(t)) => Some(Detected { hardware: hw::cached_or_detect(&config_dir(&app)), tier: t, selection: registry(&app)?.defaults(t).unwrap() }),
@@ -579,7 +594,12 @@ fn start(app: AppHandle, st: State<App>) -> Result<(), String> {
                 seen = pos;
                 let mut g = engines.lock().unwrap();
                 let Some(e) = g.as_mut() else { return };
-                let (asr, mt): (&mut dyn Asr, &mut dyn Translator) = (&mut e.asr, &mut e.mt);
+                let mut no_mt = NoMt;
+                let mt: &mut dyn Translator = match e.mt.as_mut() {
+                    Some(m) => m,
+                    None => &mut no_mt,
+                };
+                let asr: &mut dyn Asr = &mut e.asr;
                 if let Err(err) = session.handle(ev, asr, mt, &mut emit) {
                     report(&emit_app, err);
                 }
