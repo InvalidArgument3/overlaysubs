@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 pub const LATEST_RELEASE_API_URL: &str =
-    "https://api.github.com/repos/sp-yduck/overlaysubs/releases/latest";
+    "https://api.github.com/repos/InvalidArgument3/overlaysubs/releases/latest";
 
 /// Semantic version taken from a release tag; pre-release and build metadata are ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,7 +71,7 @@ pub struct Asset {
 }
 
 /// Installers are only ever fetched from this repository's releases.
-const ASSET_URL_PREFIX: &str = "https://github.com/sp-yduck/overlaysubs/releases/download/";
+const ASSET_URL_PREFIX: &str = "https://github.com/InvalidArgument3/overlaysubs/releases/download/";
 
 #[derive(Deserialize)]
 struct GitHubAsset {
@@ -151,8 +151,8 @@ mod tests {
 
     /// Trimmed version of a real `releases/latest` body, including fields we ignore.
     const RELEASE_V020: &str = r#"{
-        "url": "https://api.github.com/repos/sp-yduck/overlaysubs/releases/123",
-        "html_url": "https://github.com/sp-yduck/overlaysubs/releases/tag/v0.2.0",
+        "url": "https://api.github.com/repos/InvalidArgument3/overlaysubs/releases/123",
+        "html_url": "https://github.com/InvalidArgument3/overlaysubs/releases/tag/v0.2.0",
         "id": 123,
         "tag_name": "v0.2.0",
         "target_commitish": "main",
@@ -165,7 +165,7 @@ mod tests {
 
     fn release(tag: &str) -> String {
         format!(
-            r#"{{"tag_name": "{tag}", "html_url": "https://github.com/sp-yduck/overlaysubs/releases/tag/{tag}"}}"#
+            r#"{{"tag_name": "{tag}", "html_url": "https://github.com/InvalidArgument3/overlaysubs/releases/tag/{tag}"}}"#
         )
     }
 
@@ -286,7 +286,7 @@ mod tests {
         );
         assert_eq!(
             r.url,
-            "https://github.com/sp-yduck/overlaysubs/releases/tag/v0.2.0"
+            "https://github.com/InvalidArgument3/overlaysubs/releases/tag/v0.2.0"
         );
         assert_eq!(r.published_at.as_deref(), Some("2026-10-01T12:34:56Z"));
     }
@@ -294,9 +294,9 @@ mod tests {
     #[test]
     fn only_verifiable_assets_from_this_repository_are_offered() {
         let sha = "a".repeat(64);
-        let dl = "https://github.com/sp-yduck/overlaysubs/releases/download/v0.2.0";
+        let dl = "https://github.com/InvalidArgument3/overlaysubs/releases/download/v0.2.0";
         let body = format!(
-            r#"{{"tag_name": "v0.2.0", "html_url": "https://github.com/sp-yduck/overlaysubs/releases/tag/v0.2.0", "assets": [
+            r#"{{"tag_name": "v0.2.0", "html_url": "https://github.com/InvalidArgument3/overlaysubs/releases/tag/v0.2.0", "assets": [
                 {{"name": "ok.dmg", "browser_download_url": "{dl}/ok.dmg", "size": 7, "digest": "sha256:{sha}"}},
                 {{"name": "no-digest.exe", "browser_download_url": "{dl}/no-digest.exe", "size": 7, "digest": null}},
                 {{"name": "md5.exe", "browser_download_url": "{dl}/md5.exe", "size": 7, "digest": "md5:{sha}"}},

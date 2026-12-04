@@ -65,7 +65,7 @@ pub fn launch(installer: &Path) -> Result<(), String> {
 pub fn fetch(current: &str) -> Result<Option<UpdateInfo>, String> {
     let client = reqwest::blocking::Client::builder()
         .user_agent(format!(
-            "OverlaySubs/{current} (+https://github.com/sp-yduck/overlaysubs)"
+            "OverlaySubs/{current} (+https://github.com/InvalidArgument3/overlaysubs)"
         ))
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(10))
