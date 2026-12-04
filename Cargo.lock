@@ -2865,7 +2865,7 @@ checksum = "8d22b0417f1838db5a3ac0b3f98dfe39f6fb73624aa0a27c6bbb5040b9c7db2b"
 
 [[package]]
 name = "overlaysubs"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "cpal",
  "llama-cpp-2",
@@ -2891,7 +2891,7 @@ dependencies = [
 
 [[package]]
 name = "overlaysubs-core"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "log",
  "serde",
