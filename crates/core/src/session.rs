@@ -55,6 +55,8 @@ pub struct SessionConfig {
     pub alt_target_lang: String,
     pub form: Option<Form>,
     pub use_context: bool,
+    /// Off: captions are the transcript only and the translator is never run.
+    pub translate: bool,
     pub glossary: Vec<(String, String)>,
     /// Free-text hint for the translator, e.g. "Stanford commencement speech".
     pub topic: String,
@@ -68,7 +70,7 @@ fn target_code<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Erro
 
 impl Default for SessionConfig {
     fn default() -> Self {
-        Self { source_lang: None, target_lang: "en".into(), alt_target_lang: "ja".into(), form: None, use_context: true, glossary: vec![], topic: String::new() }
+        Self { source_lang: None, target_lang: "en".into(), alt_target_lang: "ja".into(), form: None, use_context: true, translate: true, glossary: vec![], topic: String::new() }
     }
 }
 
@@ -530,6 +532,9 @@ impl Session {
     }
 
     fn translate(&self, text: &str, lang: &str, mt: &mut dyn Translator, on_piece: &mut dyn FnMut(&str)) -> Result<String, String> {
+        if !self.cfg.translate {
+            return Ok(text.to_string());
+        }
         // Whisper reports "zh" while PLaMo's target codes are "zh-hans" / "zh-hant", so compare the base language.
         let base = |code: &str| code.split('-').next().unwrap_or(code).to_string();
         let target = if base(lang) == base(&self.cfg.target_lang) { &self.cfg.alt_target_lang } else { &self.cfg.target_lang };
@@ -646,6 +651,16 @@ mod tests {
         assert_eq!(caps[1].translation, "訳文");
         assert!(mt.0[0].starts_with("en>ja h0") && mt.0[1].starts_with("ja>en h1"), "hallucination dropped; English speech is already the target so it goes to the alternate language, Japanese speech to the target, with context: {:?}", mt.0);
         assert_eq!(s.entries.len(), 2);
+    }
+
+    #[test]
+    fn translate_off_skips_the_translator_and_keeps_the_transcript() {
+        let mut s = Session::new(SessionConfig { translate: false, ..Default::default() });
+        let (mut a, mut mt, mut caps) = (asr(vec!["Hello there."]), FakeMt(vec![]), vec![]);
+        fin(&mut s, &mut a, &mut mt, &mut caps);
+        assert!(mt.0.is_empty(), "translator must not run: {:?}", mt.0);
+        let last = caps.last().unwrap();
+        assert_eq!((last.stage, last.source.as_str(), last.translation.as_str()), (Stage::Final, "Hello there.", "Hello there."));
     }
 
     #[test]

@@ -7,6 +7,7 @@ const PLAMO_LICENSE_URLS = {
 
 const I18N = {
   ja: {
+    translate_on: "翻訳する",
     terms_title: "OverlaySubs 利用規約",
     terms_intro: "OverlaySubsを使うには利用規約への同意が必要です。",
     about_plamo_license: `翻訳モデル PLaMo 3 Translate の利用条件は <a href="${PLAMO_LICENSE_URLS.ja}" data-external>PLaMo コミュニティライセンス</a>（2026年11月9日改定）に従います。`,
@@ -71,6 +72,7 @@ const I18N = {
     err_macos_audio: "システム音声の取り込みを開始できませんでした",
   },
   en: {
+    translate_on: "Translate (off = transcript only, no translation model)",
     terms_title: "OverlaySubs Terms of Use",
     terms_intro: "You must accept the Terms to use OverlaySubs.",
     about_plamo_license: `The PLaMo 3 Translate translation model is governed by the <a href="${PLAMO_LICENSE_URLS.en}" data-external>PLaMo Community License</a> (revised November 9, 2026).`,
@@ -136,6 +138,7 @@ const I18N = {
   },
   // The terms and the PLaMo Community License exist only in Japanese and English; Chinese UIs show the English ones.
   "zh-hant": {
+    translate_on: "翻譯",
     terms_title: "OverlaySubs 使用條款",
     terms_intro: "使用 OverlaySubs 前，需要先同意使用條款。條款只有日文版與英文版。",
     about_plamo_license: `翻譯模型 PLaMo 3 Translate 的使用條件依照 <a href="${PLAMO_LICENSE_URLS.en}" data-external>PLaMo Community License</a>（2026 年 11 月 9 日修訂，英文）。`,
@@ -200,6 +203,7 @@ const I18N = {
     err_macos_audio: "無法開始擷取系統音訊",
   },
   "zh-hans": {
+    translate_on: "翻译",
     terms_title: "OverlaySubs 使用条款",
     terms_intro: "使用 OverlaySubs 前，需要先同意使用条款。条款仅提供日文版和英文版。",
     about_plamo_license: `翻译模型 PLaMo 3 Translate 的使用条件遵循 <a href="${PLAMO_LICENSE_URLS.en}" data-external>PLaMo Community License</a>（2026 年 11 月 9 日修订，英文）。`,
