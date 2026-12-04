@@ -12,7 +12,7 @@ use overlaysubs_core::cache::HardwareCache;
 use overlaysubs_core::device::Device;
 use overlaysubs_core::endpoint::{EndpointConfig, Endpointer, Event};
 use overlaysubs_core::browser_source;
-use overlaysubs_core::export::{self, Entry};
+use overlaysubs_core::export::{self, Entry, TranscriptLog};
 use overlaysubs_core::logfile::{self, LogFile};
 use overlaysubs_core::registry::{Registry, Selection};
 use overlaysubs_core::session::{Asr, Caption, Session, SessionConfig, Translator};
@@ -64,6 +64,8 @@ struct Settings {
     /// Tell speakers apart and color their captions (builds with the `diarize` feature, speaker model in the
     /// models folder). Read when translation starts.
     diarize: bool,
+    /// Save this session's transcript to a text file, rewritten every 30 s and when translation stops.
+    save_transcript: bool,
 }
 
 impl Default for Settings {
@@ -85,6 +87,7 @@ impl Default for Settings {
             browser_source_port: 17777,
             auto_update: true,
             diarize: false,
+            save_transcript: false,
         }
     }
 }
@@ -202,6 +205,21 @@ fn config_dir(app: &AppHandle) -> PathBuf {
     app.path().app_config_dir().expect("config dir")
 }
 
+fn transcripts_dir(app: &AppHandle) -> PathBuf {
+    app.path().app_data_dir().expect("data dir").join("transcripts")
+}
+
+/// Writes the session transcript when "Save transcript" is on (read live, so it can be switched mid-session).
+fn autosave(live: &Mutex<Settings>, log: &mut Option<TranscriptLog>, dir: &std::path::Path, entries: &[Entry], force: bool) {
+    if !live.lock().unwrap_or_else(|e| e.into_inner()).save_transcript {
+        return;
+    }
+    let log = log.get_or_insert_with(|| TranscriptLog::new(dir, std::time::Duration::from_secs(30)));
+    if let Err(e) = log.save(entries, force) {
+        log::warn!("transcript save failed: {e}");
+    }
+}
+
 fn models_dir(app: &AppHandle, s: &Settings) -> PathBuf {
     s.models_dir.clone().unwrap_or_else(|| app.path().app_data_dir().expect("data dir").join("models"))
 }
@@ -254,6 +272,8 @@ struct Snapshot {
     gpu_build: bool,
     /// Whether this build can tell speakers apart (its models are in `registry`, kinds speaker and segmentation).
     diarize_build: bool,
+    /// Where saved session transcripts go.
+    transcripts_dir: PathBuf,
 }
 
 #[tauri::command]
@@ -274,6 +294,7 @@ fn snapshot(app: AppHandle, st: State<App>) -> Result<Snapshot, String> {
         hardware: hw::cached(&config_dir(&app)),
         gpu_build: GPU_BUILD,
         diarize_build: cfg!(feature = "diarize"),
+        transcripts_dir: transcripts_dir(&app),
         models_dir: dir,
     })
 }
@@ -558,6 +579,7 @@ fn start(app: AppHandle, st: State<App>) -> Result<(), String> {
     let emit_app = app.clone();
     let source_hub = st.source_hub.clone();
     let session_id = st.session_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let tdir = transcripts_dir(&app);
     let session_thread = std::thread::spawn(move || {
         let mut session = Session::new(s.session.clone());
         #[cfg(feature = "diarize")]
@@ -565,6 +587,7 @@ fn start(app: AppHandle, st: State<App>) -> Result<(), String> {
             load_speaker_models(&emit_app, &s, &mut session);
         }
         let mut seen = 0;
+        let mut tlog: Option<TranscriptLog> = None;
         let mut emit = |c: Caption| {
             let _ = emit_app.emit("caption", &c);
             source_hub.send("caption", &serde_json::to_string(&c).unwrap());
@@ -574,8 +597,10 @@ fn start(app: AppHandle, st: State<App>) -> Result<(), String> {
             let next = if stopping { None } else { ev_rx.recv_timeout(std::time::Duration::from_millis(200)).ok() };
             let Some(first) = next else {
                 if stopping {
+                    autosave(&live_settings, &mut tlog, &tdir, &session.entries, true);
                     return;
                 }
+                autosave(&live_settings, &mut tlog, &tdir, &session.entries, false);
                 continue;
             };
             // The Translate page saves settings while translating. Copy them before the engines
@@ -606,6 +631,7 @@ fn start(app: AppHandle, st: State<App>) -> Result<(), String> {
                 committed.store(session.committed(), Ordering::SeqCst);
             }
             *history.lock().unwrap() = session.entries.clone();
+            autosave(&live_settings, &mut tlog, &tdir, &session.entries, false);
         }
     });
     *st.running.lock().unwrap() = Some(Running { _capture: cap, stop_tx, id: session_id, session: session_thread });

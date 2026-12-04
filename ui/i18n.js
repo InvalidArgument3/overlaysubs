@@ -7,6 +7,7 @@ const PLAMO_LICENSE_URLS = {
 
 const I18N = {
   ja: {
+    transcript: "文字起こし", save_transcript: "文字起こしを保存", transcript_note: "このセッションの文字起こしを30秒ごと、および停止時にテキストファイルへ保存します。保存先:",
     translate_on: "翻訳する",
     terms_title: "OverlaySubs 利用規約",
     terms_intro: "OverlaySubsを使うには利用規約への同意が必要です。",
@@ -72,6 +73,7 @@ const I18N = {
     err_macos_audio: "システム音声の取り込みを開始できませんでした",
   },
   en: {
+    transcript: "Transcript", save_transcript: "Save this session's transcript", transcript_note: "Saved to a text file every 30 s and when you stop. Files are named with the start time (UTC), in:",
     translate_on: "Translate (off = transcript only, no translation model)",
     terms_title: "OverlaySubs Terms of Use",
     terms_intro: "You must accept the Terms to use OverlaySubs.",
@@ -138,6 +140,7 @@ const I18N = {
   },
   // The terms and the PLaMo Community License exist only in Japanese and English; Chinese UIs show the English ones.
   "zh-hant": {
+    transcript: "文字記錄", save_transcript: "儲存本次文字記錄", transcript_note: "每 30 秒及停止時儲存為文字檔。儲存位置：",
     translate_on: "翻譯",
     terms_title: "OverlaySubs 使用條款",
     terms_intro: "使用 OverlaySubs 前，需要先同意使用條款。條款只有日文版與英文版。",
@@ -203,6 +206,7 @@ const I18N = {
     err_macos_audio: "無法開始擷取系統音訊",
   },
   "zh-hans": {
+    transcript: "文字记录", save_transcript: "保存本次文字记录", transcript_note: "每 30 秒及停止时保存为文本文件。保存位置：",
     translate_on: "翻译",
     terms_title: "OverlaySubs 使用条款",
     terms_intro: "使用 OverlaySubs 前，需要先同意使用条款。条款仅提供日文版和英文版。",

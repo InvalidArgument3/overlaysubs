@@ -253,6 +253,8 @@ function homePage() {
       ${ifTranslating(`${select(t("tgt_lang"), "session.target_lang", langOpts(s.session.target_lang, [], TARGET_LANGS))}
       ${select(t("alt_lang"), "session.alt_target_lang", langOpts(s.session.alt_target_lang, [], TARGET_LANGS))}`)}`)}
   </div>
+  ${card(t("transcript"), `${field(t("save_transcript"), "save_transcript", "check")}
+    <p class="muted small">${t("transcript_note")} <code>${esc(snap.transcripts_dir)}</code></p>`)}
   <details class="card"><summary>${t("tuning")}</summary>
     ${ifTranslating(`${select(t("form"), "session.form", opts([["", t("form_default")], ["plain", t("plain")], ["polite", t("polite")]], s.session.form), "nullable")}
     ${field(t("context"), "session.use_context", "check")}`)}
