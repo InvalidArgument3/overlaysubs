@@ -1,5 +1,4 @@
-:root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --side: #eceff3; --fg: #1b1f27; --muted: #6b7280; --accent: #2f7de1; --accent-h: #1f67c4; --ok: #1f9d55; --warn: #d98b0b; --err: #d64545; --border: #dde1e7; }
-@media (prefers-color-scheme: dark) { :root { --bg: #14171d; --card: #1d222b; --side: #181c23; --fg: #e8eaee; --muted: #9aa3b2; --border: #2c333f; --accent-h: #4a90ea; } }
+:root { color-scheme: dark; --bg: #14171d; --card: #1d222b; --side: #181c23; --fg: #e8eaee; --muted: #9aa3b2; --accent: #2f7de1; --accent-h: #4a90ea; --ok: #1f9d55; --warn: #d98b0b; --err: #d64545; --border: #2c333f; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
