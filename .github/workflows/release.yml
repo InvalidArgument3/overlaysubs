@@ -411,6 +411,9 @@ jobs:
           # Real files under every linked name (the build has symlinks like libllama.so -> libllama.so.0).
           for lib in $(find target/release/build/llama-cpp-sys-2-*/out -name '*.so*' -print); do cp -L "$lib" "$d/"; done
           ls "$d" | grep -q '^libllama' || { echo "::error::libllama was not staged"; exit 1; }
+          # The exe has RUNPATH, which does not cover libllama's own dependencies (libggml*): give every bundled lib $ORIGIN.
+          for lib in "$d"/*.so*; do patchelf --set-rpath '$ORIGIN' "$lib"; done
+          ls -l "$d"
           cp THIRD_PARTY_NOTICES.md "$d/" || true
           cat > "$d/README-linux.txt" <<'TXT'
           OverlaySubs (Linux): run ./overlaysubs
