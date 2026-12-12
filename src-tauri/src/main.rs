@@ -854,6 +854,23 @@ fn startup_error(st: State<App>) -> Option<String> {
 }
 
 #[tauri::command]
+async fn open_transcripts_dir(app: AppHandle) -> Result<(), String> {
+    let dir = transcripts_dir(&app);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        // Explorer can return a nonzero status when handing off to an existing window.
+        std::process::Command::new("explorer.exe").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(unix)]
+    {
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        let status = std::process::Command::new(opener).arg(dir).status().map_err(|e| e.to_string())?;
+        if status.success() { Ok(()) } else { Err(format!("{opener} failed: {status}")) }
+    }
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err("only https URLs can be opened".into());
@@ -1208,7 +1225,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, save_settings, detect, download, delete_model, benchmark, start, stop, history, export_history, terms_text, accept_terms, set_click_through, reset_overlay_position, open_url, show_overlay, set_overlay_preview, check_update, download_update, install_update, startup_error, audio_apps, ui_error, read_log, save_log
+            snapshot, save_settings, detect, download, delete_model, benchmark, start, stop, history, export_history, terms_text, accept_terms, set_click_through, reset_overlay_position, open_transcripts_dir, open_url, show_overlay, set_overlay_preview, check_update, download_update, install_update, startup_error, audio_apps, ui_error, read_log, save_log
         ])
         .build(tauri::generate_context!())
         .expect("error while building overlaysubs")

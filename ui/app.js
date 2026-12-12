@@ -254,7 +254,8 @@ function homePage() {
       ${select(t("alt_lang"), "session.alt_target_lang", langOpts(s.session.alt_target_lang, [], TARGET_LANGS))}`)}`)}
   </div>
   ${card(t("transcript"), `${field(t("save_transcript"), "save_transcript", "check")}
-    <p class="muted small">${t("transcript_note")} <code>${esc(snap.transcripts_dir)}</code></p>`)}
+    <p class="muted small">${t("transcript_note")} <code>${esc(snap.transcripts_dir)}</code></p>
+    ${btn("open-transcripts-dir", t("open_folder"), { cls: "small" })}`)}
   <details class="card"><summary>${t("tuning")}</summary>
     ${ifTranslating(`${select(t("form"), "session.form", opts([["", t("form_default")], ["plain", t("plain")], ["polite", t("polite")]], s.session.form), "nullable")}
     ${field(t("context"), "session.use_context", "check")}`)}
@@ -578,6 +579,7 @@ async function act(name, id, el) {
     const path = await saveDialog({ defaultPath: "overlaysubs-log.txt", filters: [{ name: "txt", extensions: ["txt"] }] });
     if (path) { await invoke("save_log", { path }); toast(t("exported")); }
   }
+  if (name === "open-transcripts-dir") return invoke("open_transcripts_dir");
   if (name === "open-release") return invoke("open_url", { url: updateInfo.url }).catch((e) => toast(errText(e), "error"));
   // Not awaited: the banner shows the progress, and the click handler must not hold the page busy meanwhile.
   if (name === "download-update") { downloadUpdate(true); return; }
